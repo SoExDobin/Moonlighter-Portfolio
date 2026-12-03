@@ -1,9 +1,19 @@
 # Moonlighter-Portfolio
 
-《Moonlighter》를 DirectX 9 자체 엔진으로 옮긴 5인 팀 학습용 모작(2025.11.14 ~ 12.22)에서 제가 맡은 코드를 모은 공개본입니다. 원본은 팀 비공개 저장소 `Moonlighter-DX9`의 `develop`(`40e6c13`)이고, 파일 경로는 원본과 같습니다.
+《Moonlighter》를 DirectX 9 자체 엔진으로 옮긴 5인 팀 학습용 모작(2025.11 ~ 12)에서 제가 맡은 코드를 모은 공개본입니다. 원본은 팀 비공개 저장소 `Moonlighter-DX9`이고, 파일 경로는 원본과 같습니다.
 
 - 포트폴리오 페이지: https://soexdobin.xyz/projects/moonlighter/?ref=github
 - 시연 영상: https://www.youtube.com/watch?v=h-GAey4My9A
+
+## 개요
+
+| 항목 | 내용 |
+| --- | --- |
+| 개발 기간 | 2025.11 ~ 12 |
+| 제작 | 5인 팀, 학습 목적 모작 |
+| 개발 환경 | C++, DirectX 9, D3DX9 |
+| 라이브러리 | DirectInput 8, FMOD, ImGui |
+| 담당 | Engine 프레임워크(GameObject, Component, Layer, 충돌, Scene 전환), Client 사막 던전 보스 |
 
 ## 담긴 코드
 
