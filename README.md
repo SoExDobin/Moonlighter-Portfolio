@@ -52,7 +52,14 @@ DontDestroySceneLoad를 부른 오브젝트를 캐시에 보관해, Scene이 바
 팀원이 알려 준 탄막 피격 판정 오류의 원인을 잘못 작성한 AABB 충돌 식에서 찾아 고쳤습니다.
 
 - 결과: 탄이 Player에 닿는 프레임에 바로 맞고, 닿지 않은 탄에는 맞지 않습니다.
-- 기술 설명: [Sphere, AABB 최근접점 계산, Collider 참조 해제](docs/04-collision.md)
+- 기술 설명: [Sphere, AABB 최근접점 계산](docs/04-collision.md)
+
+### 05 Collider 참조 해제
+
+몬스터를 잡아도 Collider 디버그 선이 남는 것을 보고, 참조 카운트에서 원인을 찾아 고쳤습니다.
+
+- 결과: Collider가 해제될 때 CCollisionManager 목록과 상대 Collider들의 겹침 목록에서 빠집니다.
+- 기술 설명: [Collider 해제, 참조 정리](docs/05-collider-release.md)
 
 ## 저장소 안내
 
