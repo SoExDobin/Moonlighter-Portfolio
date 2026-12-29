@@ -12,9 +12,9 @@
 | 장 | 내용 | 시작할 코드 |
 | --- | --- | --- |
 | [01 GameObject, Component, Layer 프레임워크](#01-gameobject-component-layer-프레임워크) | Component 조립, 이름 없는 Engine Layer, LayerMask 충돌 필터, 프레임 실행 순서 | [CGameObject.h](Engine/Header/CGameObject.h), [CMainApp.cpp](Client/Code/CMainApp.cpp) |
-| [02 사막 던전 보스 CBossDesert](#02-사막-던전-보스-cbossdesert) | 머리 궤적을 따라가는 몸체 네 개, 벽 회전, 몸체별 공격 선택 | [CBossDesert.cpp](Client/Code/CBossDesert.cpp) |
-| [03 오브젝트 생명주기와 DontDestroy 재사용](#03-오브젝트-생명주기와-dontdestroy-재사용) | Destroy는 삭제 표시, Scene 교체 때는 참조 카운트와 캐시로 남길 것을 가림 | [CManagement.cpp](Engine/Code/CManagement.cpp), [CLayer.cpp](Engine/Code/CLayer.cpp) |
-| [04 Collider 참조 해제와 Sphere, Rect 판정](#04-collider-참조-해제와-sphere-rect-판정) | 해제되는 Collider가 스스로 목록에서 빠지고, 최근접점으로 구와 상자 판정 | [CCollisionManager.cpp](Engine/Code/CCollisionManager.cpp) |
+| [02 Scene 전환 시 오브젝트 유지](#02-scene-전환-시-오브젝트-유지) | Scene 교체 때 참조 카운트와 캐시로 남길 것을 가림, Destroy는 삭제 표시, 해제되는 Collider가 스스로 목록에서 빠짐 | [CManagement.cpp](Engine/Code/CManagement.cpp), [CLayer.cpp](Engine/Code/CLayer.cpp) |
+| [03 사막 던전 보스](#03-사막-던전-보스) | 머리 궤적을 따라가는 몸체 네 개, 벽 회전, 몸체별 공격 선택 | [CBossDesert.cpp](Client/Code/CBossDesert.cpp) |
+| [04 탄막 충돌 판정](#04-탄막-충돌-판정) | 최근접점으로 구와 상자 판정 | [CCollisionManager.cpp](Engine/Code/CCollisionManager.cpp) |
 
 ---
 
@@ -91,7 +91,72 @@ Render
 
 ---
 
-## 02 사막 던전 보스 CBossDesert
+## 02 Scene 전환 시 오브젝트 유지
+
+타이틀, 마을, 던전, 보스방은 각각 Scene이고, Scene을 바꾸면 이전 Scene의 Layer와 오브젝트가 모두 해제됩니다. 그런데 Player, 인벤토리, HP Bar, 무기, 코인 UI는 다음 Scene에서도 그대로 이어 써야 했습니다. 반대로 화살과 보스 투사체는 충돌 콜백 안에서 스스로 Destroy를 부르는데, 그동안 `CCollisionManager`는 아직 Collider 목록을 돌고 있습니다. 그래서 Client는 `Destroy`와 `DontDestroySceneLoad` 하나만 부르고, 나머지는 Engine이 맡게 했습니다.
+
+### Scene 교체 때 남길 오브젝트: `DontDestroySceneLoad`
+
+```text
+DontDestroySceneLoad(obj) → CManagement::Add_CacheObject: 캐시가 참조 하나를 쥠
+Set_Scene(new)
+  → Safe_Release(이전 Scene): Layer가 오브젝트를 Release해도 캐시 참조가 남아 해제되지 않음
+  → Load_CacheObject: LayerMask에 적힌 Layer 이름, 키로 새 Scene Layer에 넣고(AddRef)
+                      비워진 충돌 목록에 Rect, Sphere Collider를 다시 Add_Collider
+```
+
+`CLogoScene`이 Player를 만든 뒤 `DontDestroySceneLoad`로 캐시에 넣는 것이 사용 예입니다.
+
+### Scene 교체 시점: PendingEvent
+
+Trigger나 버튼도 Scene 안의 오브젝트라, Update 중에 바로 Scene을 바꾸면 돌고 있는 자기 Scene을 지웁니다. 그래서 교체는 `Add_PendingEvent`로 예약하고, `Render_Scene`이 렌더링을 끝낸 뒤 실행합니다. `CFadeManager`는 Fade_In이 화면을 다 덮은 프레임에 교체를 예약하고, 새 Scene에서 Fade_Out으로 다시 밝힙니다.
+
+### Update에서 지울 오브젝트: `Destroy`
+
+```cpp
+static void Destroy(CGameObject* pObj) { pObj->Set_Destroy(); }  // 삭제 표시만
+```
+
+- 해제는 `CLayer`가 Update를 돌다 삭제 표시를 확인할 때 목록에서 빼고 `Safe_Release`합니다. 충돌 콜백 안에서 불러도 돌고 있는 목록이 바뀌지 않습니다.
+- 삭제 표시가 붙은 오브젝트는 해제 전까지 렌더 그룹에 들어가지 않습니다.
+
+### Collider 참조 해제
+
+Collider는 소유 오브젝트, `CCollisionManager`, 겹쳐 있던 상대 Collider들이 함께 가리켜, 오브젝트가 지워진 뒤 남은 주소를 건드리는 dangling이 생겼습니다. 소유는 오브젝트에만 두고 나머지는 주소만 들게 한 뒤, Collider가 해제될 때 스스로 빠지게 했습니다.
+
+```cpp
+void CCollider::Free()
+{
+	CCollisionManager::GetInstance()->Remove_Collider(this);
+	m_usetOverlapCol.clear();
+	CComponent::Free();
+}
+
+void CCollisionManager::Remove_Collider(CCollider* pColComonent)
+{
+	Remove_CheckMember(pColComonent);   // 다른 Collider들의 겹침 목록에서 제거
+	auto it = std::remove(m_vecCollider.begin(), m_vecCollider.end(), pColComonent);
+	m_vecCollider.erase(it, m_vecCollider.end());
+}
+```
+
+Collider를 끌 때(`On_Disable`)도 `Remove_CheckMember`로 상대 겹침 목록에서 빠집니다.
+
+### 관련 파일
+
+| 파일 | 내용 |
+| --- | --- |
+| `Engine/Header/CGameObject.h` | `Destroy`, `DontDestroySceneLoad`, `Is_Destroy` |
+| `Engine/Code/CLayer.cpp` | 삭제 표시 오브젝트 해제 |
+| `Engine/Code/CCollider.cpp` | 해제, 비활성화 시 Manager와 상대 겹침 목록에서 제거 |
+| `Engine/Code/CCollisionManager.cpp` | `Add_Collider`, `Remove_Collider`, `Remove_CheckMember` |
+| `Engine/Code/CManagement.cpp` | `Add_CacheObject`, `Set_Scene`, `Load_CacheObject`, `Add_PendingEvent`, `Render_Scene` |
+| `Client/Code/CFadeManager.cpp`, `Client/Code/CFadeUI.cpp` | Fade 전환과 Scene 교체 예약 |
+| `Client/Code/CLogoScene.cpp` | Player 캐시 등록 |
+
+---
+
+## 03 사막 던전 보스
 
 머리와 몸체 네 개가 한 줄로 이어져 방 안을 도는 보스입니다. 머리인 `CBossDesert`가 몸체 목록을 들고 이동, 공격, 체력을 관리합니다.
 
@@ -144,70 +209,7 @@ CBossDesert (머리)
 
 ---
 
-## 03 오브젝트 생명주기와 DontDestroy 재사용
-
-타이틀, 마을, 던전, 보스방은 각각 Scene이고, Scene을 바꾸면 이전 Scene의 Layer와 오브젝트가 모두 해제됩니다. 그런데 Player, 인벤토리, HP Bar, 무기, 코인 UI는 다음 Scene에서도 그대로 이어 써야 했습니다. 반대로 화살과 보스 투사체는 충돌 콜백 안에서 스스로 Destroy를 부르는데, 그동안 `CCollisionManager`는 아직 Collider 목록을 돌고 있습니다. 그래서 Client는 `Destroy`와 `DontDestroySceneLoad` 하나만 부르고, 나머지는 Engine이 맡게 했습니다.
-
-### Update에서 지울 오브젝트: `Destroy`
-
-```cpp
-static void Destroy(CGameObject* pObj) { pObj->Set_Destroy(); }  // 삭제 표시만
-```
-
-- 해제는 `CLayer`가 Update를 돌다 삭제 표시를 확인할 때 목록에서 빼고 `Safe_Release`합니다. 충돌 콜백 안에서 불러도 돌고 있는 목록이 바뀌지 않습니다.
-- 삭제 표시가 붙은 오브젝트는 해제 전까지 렌더 그룹에 들어가지 않습니다.
-
-### Scene 교체 때 남길 오브젝트: `DontDestroySceneLoad`
-
-```text
-DontDestroySceneLoad(obj) → CManagement::Add_CacheObject: 캐시가 참조 하나를 쥠
-Set_Scene(new)
-  → Safe_Release(이전 Scene): Layer가 오브젝트를 Release해도 캐시 참조가 남아 해제되지 않음
-  → Load_CacheObject: LayerMask에 적힌 Layer 이름, 키로 새 Scene Layer에 넣고(AddRef)
-                      비워진 충돌 목록에 Rect, Sphere Collider를 다시 Add_Collider
-```
-
-`CLogoScene`이 Player를 만든 뒤 `DontDestroySceneLoad`로 캐시에 넣는 것이 사용 예입니다.
-
-### Scene 교체 시점: PendingEvent
-
-Trigger나 버튼도 Scene 안의 오브젝트라, Update 중에 바로 Scene을 바꾸면 돌고 있는 자기 Scene을 지웁니다. 그래서 교체는 `Add_PendingEvent`로 예약하고, `Render_Scene`이 렌더링을 끝낸 뒤 실행합니다. `CFadeManager`는 Fade_In이 화면을 다 덮은 프레임에 교체를 예약하고, 새 Scene에서 Fade_Out으로 다시 밝힙니다.
-
-### 관련 파일
-
-| 파일 | 내용 |
-| --- | --- |
-| `Engine/Header/CGameObject.h` | `Destroy`, `DontDestroySceneLoad`, `Is_Destroy` |
-| `Engine/Code/CLayer.cpp` | 삭제 표시 오브젝트 해제 |
-| `Engine/Code/CManagement.cpp` | `Add_CacheObject`, `Set_Scene`, `Load_CacheObject`, `Add_PendingEvent`, `Render_Scene` |
-| `Client/Code/CFadeManager.cpp`, `Client/Code/CFadeUI.cpp` | Fade 전환과 Scene 교체 예약 |
-| `Client/Code/CLogoScene.cpp` | Player 캐시 등록 |
-
----
-
-## 04 Collider 참조 해제와 Sphere, Rect 판정
-
-### Collider 참조 해제
-
-Collider는 소유 오브젝트, `CCollisionManager`, 겹쳐 있던 상대 Collider들이 함께 가리켜, 오브젝트가 지워진 뒤 남은 주소를 건드리는 dangling이 생겼습니다. 소유는 오브젝트에만 두고 나머지는 주소만 들게 한 뒤, Collider가 해제될 때 스스로 빠지게 했습니다.
-
-```cpp
-void CCollider::Free()
-{
-	CCollisionManager::GetInstance()->Remove_Collider(this);
-	m_usetOverlapCol.clear();
-	CComponent::Free();
-}
-
-void CCollisionManager::Remove_Collider(CCollider* pColComonent)
-{
-	Remove_CheckMember(pColComonent);   // 다른 Collider들의 겹침 목록에서 제거
-	auto it = std::remove(m_vecCollider.begin(), m_vecCollider.end(), pColComonent);
-	m_vecCollider.erase(it, m_vecCollider.end());
-}
-```
-
-Collider를 끌 때(`On_Disable`)도 `Remove_CheckMember`로 상대 겹침 목록에서 빠집니다.
+## 04 탄막 충돌 판정
 
 ### Sphere, Rect 판정: `SphereRectCollision`
 
@@ -233,8 +235,7 @@ return fDistance <= (fRadius * fRadius);
 
 | 파일 | 내용 |
 | --- | --- |
-| `Engine/Code/CCollider.cpp` | 해제, 비활성화 시 Manager와 상대 겹침 목록에서 제거 |
-| `Engine/Code/CCollisionManager.cpp` | `Add_Collider`, `Remove_Collider`, `Remove_CheckMember`, `SphereRectCollision` |
+| `Engine/Code/CCollisionManager.cpp` | `SphereRectCollision` |
 | `Engine/Code/CRectCollider.cpp`, `Engine/Code/CSphereCollider.cpp` | 도형별 판정 분기 |
 
 ---
