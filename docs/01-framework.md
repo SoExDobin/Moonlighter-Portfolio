@@ -10,6 +10,26 @@ Unity의 GameObject, Component 구조에 착안해 Engine과 Client를 나눴습
 
 GameObject는 Component를 담는 틀이고, 오브젝트가 무엇인지는 붙인 Component로 정해집니다. Transform으로 위치를, Texture로 모습을, Rect, Sphere Collider로 충돌 범위를 갖고, GameObject는 Update와 LateUpdate마다 자기 Component를 차례로 갱신합니다. Engine Component는 enum으로 Prototype을 복제해 붙이고, Client가 만든 Component는 문자열 태그로 Prototype Manager에 등록해 두면 Add_Component에 태그를 넘겨 똑같이 붙일 수 있습니다. 그래서 전투 수치나 이동처럼 게임에만 필요한 기능은 클라이언트 개발자가 Engine을 고치지 않고 Client Component로 직접 작성해 적용할 수 있게 했습니다.
 
+<details>
+<summary>Engine Component, 커스텀 Component 추가 코드</summary>
+
+```cpp
+// Engine/Header/CGameObject.h: 태그 종류만 다른 두 함수
+template <typename T>
+T* Add_Component(COMPONENTID eID, const wstring& wsComponentKey, PROTOTYPE_COMPONENT eComponentTag);   // Engine Component
+template <typename T>
+T* Add_Component(COMPONENTID eID, const wstring& wsComponentKey, const wstring& wsComponentTag);       // 커스텀 Component
+
+// Client/Code/CBossDesert.cpp
+m_pColCom = Add_Component<CRectCollider>(ID_DYNAMIC, L"Collider_Com", RECT_COLLIDER);
+m_pCombatStats = Add_Component<CCombatStats>(ID_DYNAMIC,
+    n_wsCombatStat, CDataManager::Get_ClientPrototypeTag(COMBAT_STATS));
+```
+
+</details>
+
+코드: [CGameObject.h](../Engine/Header/CGameObject.h), [CBossDesert.cpp](../Client/Code/CBossDesert.cpp)
+
 ## Layer
 
 Engine의 Layer는 LAYER0~15 번호만 있고 이름이 없습니다. Scene은 준비할 때 16개를 모두 만들어 두고, Client가 번호마다 Player, Monster, UI 같은 이름을 붙이면 이후에는 이름으로 찾습니다. 이름과 번호 변환은 CLayerHelper가 맡아서 Engine 코드에는 Client의 Layer 구성이 들어가지 않습니다.
@@ -20,7 +40,7 @@ Engine의 Layer는 LAYER0~15 번호만 있고 이름이 없습니다. Scene은 �
 
 충돌 대상도 Layer로 거릅니다. GameObject마다 있는 LayerMask에 오브젝트의 Layer 비트(eLayerID)와 반응할 Layer 비트를 모은 iMask가 들어 있습니다. iMask는 처음에 16개를 모두 켠 0xFFFF이고, Client가 Add_Mask, Sub_Mask에 Layer 이름을 넘기면 CLayerHelper가 이름을 비트로 바꿔 켜고 끕니다. 보스방 벽은 Ease_Mask로 비운 뒤 Player와 Monster만 켜 두어, 다른 벽이나 환경 오브젝트와는 판정하지 않습니다.
 
-충돌 검사에서는 Collider 쌍마다 두 방향을 따로 거릅니다. A의 iMask에 B의 Layer 비트가 켜져 있을 때만 A 쪽에서 판정해 A의 On_Collision을 부르고, B 쪽은 B의 iMask로 다시 확인합니다. 비트 AND 한 번에서 걸러진 쌍은 Rect, Sphere 거리 계산까지 가지 않고, A는 B에 반응하는데 B는 A를 무시하는 한쪽 관계도 Mask만으로 만들 수 있습니다. 통과한 쌍은 도형 판정 뒤 지난 프레임의 겹침 목록과 비교해 Enter, Stay, Exit를 보내며, 맞았을 때 피해를 받을지 밀려날지는 오브젝트가 On_Collision에서 정합니다.
+충돌 검사에서는 Collider 쌍마다 두 방향을 따로 거릅니다. A의 iMask에 B의 Layer 비트가 켜져 있을 때만 A 쪽에서 판정해 A의 On_Collision을 부르고, B 쪽은 B의 iMask로 다시 확인합니다. 비트 AND 한 번에서 걸러진 쌍은 Rect, Sphere 거리 계산까지 가지 않습니다. 통과한 쌍은 도형 판정 뒤 지난 프레임의 겹침 목록과 비교해 Enter, Stay, Exit를 보냅니다.
 
 <details>
 <summary>LayerMask 필터, 충돌 검사 코드</summary>
@@ -94,8 +114,6 @@ void CCollisionManager::Update_Collision()
 ## 프레임 실행 순서
 
 한 프레임은 CMainApp이 입력, Scene Update, 충돌 검사, LateUpdate, Render 순서로 돌립니다. Scene Update는 Layer에서 GameObject, Component로 내려가며 갱신하고, 갱신 중에 그릴 오브젝트는 스스로 렌더 그룹에 등록합니다. Render에서는 Priority, NonAlpha, Alpha, UI 그룹 순서로 그리고, Alpha 그룹은 카메라에서 먼 것부터 정렬해 그립니다. 삭제 표시가 붙은 오브젝트는 렌더 그룹에 들어가지 않고, 렌더링이 끝나면 예약해 둔 Scene 교체를 실행합니다.
-
-입력 → Scene Update, 삭제 처리 → 충돌 검사, On_Collision → LateUpdate → Render, PendingEvent
 
 <details>
 <summary>프레임 실행 순서, Update, Render 코드</summary>
@@ -181,7 +199,3 @@ void CRenderer::Render_GameObject(LPDIRECT3DDEVICE9& pGraphicDev)
 </details>
 
 코드: [CMainApp.cpp](../Client/Code/CMainApp.cpp), [CLayer.cpp](../Engine/Code/CLayer.cpp), [CGameObject.cpp](../Engine/Code/CGameObject.cpp), [CRenderer.cpp](../Engine/Code/CRenderer.cpp)
-
----
-
-[← README](../README.md) | [다음: 02 Scene 전환 시 오브젝트 유지](02-scene.md)
