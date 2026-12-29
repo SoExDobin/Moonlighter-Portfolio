@@ -16,8 +16,6 @@ Destroy는 삭제 표시만 하고, 해제는 Layer가 Update를 돌다 삭제 �
 
 남길 오브젝트는 참조 카운트로 가립니다. DontDestroySceneLoad로 캐시에 넣은 오브젝트는 캐시가 참조 하나를 쥐고 있어서, Set_Scene이 이전 Scene의 Layer를 해제해도 남습니다. 이어서 Load_CacheObject가 Init_Layer로 적어 둔 Layer 이름과 키로 새 Layer에 넣고, 비워진 충돌 목록에 Rect, Sphere Collider를 다시 등록합니다.
 
-DontDestroySceneLoad: 캐시가 참조 보유 → Set_Scene: 이전 Layer가 참조를 놓음 → 캐시 참조가 남은 오브젝트만 생존 → Load_CacheObject: 새 Layer, 충돌 목록 등록
-
 <details>
 <summary>오브젝트 유지, 캐시 복원, Collider 재등록 코드</summary>
 
@@ -101,7 +99,7 @@ CGameObject* CManagement::Get_Object(const wstring& wsLayerTag, const wstring& w
 
 Scene 교체는 PendingEvent에 예약해 렌더링이 끝난 뒤 실행합니다. Trigger나 버튼도 Scene 안의 오브젝트라 Update 중에 바로 바꾸면 돌고 있는 자기 Scene을 지우기 때문입니다. Fade_In이 화면을 다 덮은 프레임에 예약된 교체가 실행되고, 새 Scene에서 Fade_Out으로 다시 밝아집니다.
 
-- [시연 영상: 마을 → 던전 전환](https://www.youtube.com/watch?v=h-GAey4My9A&t=591s): 마을에서 Fade_In으로 어두워지고, 다 덮인 뒤 던전 Scene에서 다시 밝아집니다(시연 영상 9:51~9:53).
+- [시연 영상: 마을 → 던전 전환](https://www.youtube.com/watch?v=h-GAey4My9A&t=591s)
 
 <details>
 <summary>PendingEvent, Fade 코드</summary>
@@ -137,7 +135,3 @@ void CFadeManager::Check_FadeEnd_Event()
 </details>
 
 코드: [CManagement.cpp](../Engine/Code/CManagement.cpp), [CFadeManager.cpp](../Client/Code/CFadeManager.cpp)
-
----
-
-[← README](../README.md) | [이전: 01 GameObject, Component, Layer 프레임워크](01-framework.md) | [다음: 03 사막 던전 보스](03-desert-boss.md)
